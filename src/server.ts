@@ -69,3 +69,45 @@ export async function deleteAuthCookie(config?: OAuthConfig): Promise<void> {
   const cookieStore = await cookies();
   cookieStore.delete(getCookieName(config));
 }
+
+// ── Ollama support ────────────────────────────────────────────────────────
+
+const OLLAMA_COOKIE_NAME = "scholar_ollama";
+
+/**
+ * Get the decrypted Ollama API key from cookie.
+ * Returns null if not set.
+ */
+export async function getOllamaKeyFromCookie(): Promise<string | null> {
+  try {
+    const cookieStore = await cookies();
+    const cookie = cookieStore.get(OLLAMA_COOKIE_NAME);
+    if (!cookie?.value) return null;
+    return await decryptApiKey(cookie.value);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Encrypt and store an Ollama API key in a cookie.
+ */
+export async function setOllamaApiKey(apiKey: string): Promise<void> {
+  const encrypted = await encryptApiKey(apiKey);
+  const cookieStore = await cookies();
+  cookieStore.set(OLLAMA_COOKIE_NAME, encrypted, {
+    httpOnly: true,
+    secure: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 60 * 60 * 24 * 365, // 1 year
+  });
+}
+
+/**
+ * Delete the Ollama auth cookie.
+ */
+export async function deleteOllamaCookie(): Promise<void> {
+  const cookieStore = await cookies();
+  cookieStore.delete(OLLAMA_COOKIE_NAME);
+}
