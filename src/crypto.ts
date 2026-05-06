@@ -114,3 +114,11 @@ export async function decryptApiKey(encrypted: string): Promise<string> {
 
   return new TextDecoder().decode(decrypted);
 }
+
+/** Thrown when a session has expired or the encrypted data is invalid */
+export class SessionExpiredError extends Error {
+  constructor(message = "Session expired") {
+    super(message);
+    this.name = "SessionExpiredError";
+  }
+}
