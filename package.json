@@ -2,24 +2,75 @@
   "name": "@moikapy/openrouter-auth",
   "version": "0.1.0",
   "type": "module",
-  "main": "./src/index.ts",
-  "types": "./src/index.ts",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
-    ".": "./src/index.ts",
-    "./pkce": "./src/pkce.ts",
-    "./crypto": "./src/crypto.ts",
-    "./server": "./src/server.ts",
-    "./next": "./src/next.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./pkce": {
+      "types": "./dist/pkce.d.ts",
+      "import": "./dist/pkce.js"
+    },
+    "./crypto": {
+      "types": "./dist/crypto.d.ts",
+      "import": "./dist/crypto.js"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "import": "./dist/server.js"
+    },
+    "./next": {
+      "types": "./dist/next.d.ts",
+      "import": "./dist/next.js"
+    },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "import": "./dist/react.js"
+    }
+  },
+  "files": [
+    "dist",
+    "SKILL.md"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "prepublishOnly": "bun run build"
   },
   "dependencies": {},
   "devDependencies": {
+    "tsup": "^8",
     "typescript": "^5"
   },
   "peerDependencies": {
-    "next": ">=14"
+    "next": ">=14",
+    "react": "^18 || ^19"
   },
   "peerDependenciesMeta": {
-    "next": { "optional": true }
+    "next": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    }
   },
-  "license": "MIT"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/moikapy/openrouter-auth"
+  },
+  "keywords": [
+    "openrouter",
+    "oauth",
+    "pkce",
+    "react",
+    "nextjs",
+    "hono",
+    "express",
+    "cloudflare-workers",
+    "encryption",
+    "aes-256-gcm"
+  ],
+  "description": "OAuth PKCE + AES-256-GCM encryption for OpenRouter — framework-agnostic, Cloudflare Workers compatible, with React components"
 }

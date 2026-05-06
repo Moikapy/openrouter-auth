@@ -1,7 +1,8 @@
 import {
+  SessionExpiredError,
   decryptApiKey,
   encryptApiKey
-} from "./chunk-YV6AR5YK.js";
+} from "./chunk-FGYDT7SK.js";
 
 // src/server.ts
 var DEFAULT_SERVER_COOKIE_NAME = "or_session";
@@ -10,8 +11,8 @@ var DEFAULT_SERVER_COOKIE_OPTIONS = {
   secure: true,
   sameSite: "lax",
   path: "/",
-  maxAge: 60 * 60 * 24 * 365
-  // 1 year
+  maxAge: 30 * 24 * 60 * 60
+  // 30 days
 };
 async function exchangeCode(code, codeVerifier, clientId) {
   const body = {
@@ -26,21 +27,41 @@ async function exchangeCode(code, codeVerifier, clientId) {
     body: JSON.stringify(body)
   });
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`OpenRouter OAuth exchange failed: ${response.status} - ${error}`);
+    throw new Error(`OpenRouter OAuth exchange failed: ${response.status}`);
   }
-  const { key } = await response.json();
-  return key;
+  const data = await response.json();
+  if (!data.key) {
+    throw new Error("OpenRouter OAuth exchange returned no key");
+  }
+  return data.key;
 }
-async function encryptForCookie(apiKey, encryptKey) {
-  return encryptApiKey(apiKey, encryptKey);
+async function encryptForCookie(apiKey, config) {
+  return encryptApiKey(apiKey, config?.encryptKey, {
+    previousKeys: config?.previousKeys,
+    sessionMaxAge: config?.sessionMaxAge
+  });
 }
-async function decryptFromCookie(encrypted, encryptKey) {
-  return decryptApiKey(encrypted, encryptKey);
+async function decryptFromCookie(encrypted, config) {
+  try {
+    const result = await decryptApiKey(encrypted, config?.encryptKey, {
+      previousKeys: config?.previousKeys,
+      sessionMaxAge: config?.sessionMaxAge
+    });
+    return {
+      apiKey: result.apiKey,
+      needsReEncrypt: !result.isCurrentKey
+    };
+  } catch (err) {
+    if (err instanceof SessionExpiredError) return null;
+    return null;
+  }
 }
 async function exchangeAndEncrypt(code, codeVerifier, config) {
   const apiKey = await exchangeCode(code, codeVerifier, config?.clientId);
-  return encryptApiKey(apiKey, config?.encryptKey);
+  return encryptApiKey(apiKey, config?.encryptKey, {
+    previousKeys: config?.previousKeys,
+    sessionMaxAge: config?.sessionMaxAge
+  });
 }
 function buildCookieOptions(overrides) {
   return { ...DEFAULT_SERVER_COOKIE_OPTIONS, ...overrides };

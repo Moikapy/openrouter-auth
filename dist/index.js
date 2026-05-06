@@ -1,4 +1,18 @@
 import {
+  DEFAULT_AUTH_URL,
+  DEFAULT_COOKIE_MAX_AGE,
+  DEFAULT_COOKIE_NAME,
+  DEFAULT_COOKIE_PATH,
+  DEFAULT_SESSION_MAX_AGE,
+  getCookieName,
+  getCookieOptions
+} from "./chunk-UORV2ZEN.js";
+import {
+  SessionExpiredError,
+  decryptApiKey,
+  encryptApiKey
+} from "./chunk-FGYDT7SK.js";
+import {
   clearOAuthState,
   disconnect,
   generateCodeChallenge,
@@ -7,23 +21,13 @@ import {
   isConnected,
   startOAuth
 } from "./chunk-K354P46X.js";
-import {
-  DEFAULT_AUTH_URL,
-  DEFAULT_COOKIE_MAX_AGE,
-  DEFAULT_COOKIE_NAME,
-  DEFAULT_COOKIE_PATH,
-  getCookieName,
-  getCookieOptions
-} from "./chunk-2XD24PXO.js";
-import {
-  decryptApiKey,
-  encryptApiKey
-} from "./chunk-YV6AR5YK.js";
 export {
   DEFAULT_AUTH_URL,
   DEFAULT_COOKIE_MAX_AGE,
   DEFAULT_COOKIE_NAME,
   DEFAULT_COOKIE_PATH,
+  DEFAULT_SESSION_MAX_AGE,
+  SessionExpiredError,
   clearOAuthState,
   decryptApiKey,
   disconnect,

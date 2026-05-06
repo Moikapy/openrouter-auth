@@ -1,113 +1,144 @@
 /**
- * Next.js server-side auth helpers.
+ * Framework-agnostic server helpers.
  *
- * These require `next/headers` and only work in Server Components / Route Handlers.
- * Import from `@moikapy/openrouter-auth/server` to avoid bundling in client code.
+ * Use these when you're NOT on Next.js — Express, Hono, SvelteKit, etc.
+ * For Next.js, use `@moikapy/openrouter-auth/next` instead.
+ *
+ * Supports key rotation and session expiry.
  */
 
-import { cookies } from "next/headers";
-import { encryptApiKey, decryptApiKey } from "./crypto";
-import {
-  getCookieName,
-  getCookieOptions,
-  type OAuthConfig,
-} from "./types";
+import { encryptApiKey, decryptApiKey, SessionExpiredError } from "./crypto";
 
-/**
- * Get the decrypted API key from the user's encrypted cookie.
- * Returns null if not connected.
- */
-export async function getApiKeyFromCookie(config?: OAuthConfig): Promise<string | null> {
-  try {
-    const cookieStore = await cookies();
-    const cookie = cookieStore.get(getCookieName(config));
-    if (!cookie?.value) return null;
-    return await decryptApiKey(cookie.value);
-  } catch {
-    return null;
-  }
+// ── Types ─────────────────────────────────────────────────────────────
+
+export interface CookieOptions {
+  httpOnly?: boolean;
+  secure?: boolean;
+  sameSite?: "strict" | "lax" | "none";
+  path?: string;
+  maxAge?: number;
+  domain?: string;
 }
 
+export interface ServerConfig {
+  /** OpenRouter client ID (required for exchange) */
+  clientId?: string;
+  /** Current encryption key (64 hex chars). Falls back to OPENROUTER_ENCRYPT_KEY env var. */
+  encryptKey?: string;
+  /** Previous keys for decryption during rotation. Falls back to OPENROUTER_ENCRYPT_KEY_PREVIOUS. */
+  previousKeys?: string[];
+  /** Session max age in seconds. Default: 30 days. */
+  sessionMaxAge?: number;
+  /** Cookie name (default: "or_session") */
+  cookieName?: string;
+  /** Cookie options (default: httpOnly, secure, sameSite=lax, 30 days) */
+  cookieOptions?: CookieOptions;
+}
+
+export const DEFAULT_SERVER_COOKIE_NAME = "or_session";
+
+export const DEFAULT_SERVER_COOKIE_OPTIONS: CookieOptions = {
+  httpOnly: true,
+  secure: true,
+  sameSite: "lax",
+  path: "/",
+  maxAge: 30 * 24 * 60 * 60, // 30 days
+};
+
+// ── Exchange ──────────────────────────────────────────────────────────
+
 /**
- * Exchange an OAuth code for an API key, encrypt it, and store in a cookie.
- * Returns the encrypted cookie value.
+ * Exchange an OAuth code for an OpenRouter API key.
+ * Returns the plaintext key — you handle storage.
  */
-export async function exchangeCodeAndSetCookie(
+export async function exchangeCode(
   code: string,
   codeVerifier: string,
-  config?: OAuthConfig
+  clientId?: string
 ): Promise<string> {
-  // Exchange code for API key at OpenRouter
+  const body: Record<string, string> = {
+    code,
+    code_verifier: codeVerifier,
+    code_challenge_method: "S256",
+  };
+  if (clientId) body.client_id = clientId;
+
   const response = await fetch("https://openrouter.ai/api/v1/auth/keys", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      code,
-      code_verifier: codeVerifier,
-      code_challenge_method: "S256",
-    }),
+    body: JSON.stringify(body),
   });
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`OpenRouter OAuth exchange failed: ${response.status} - ${error}`);
+    // Don't leak server response bodies — expose status only
+    throw new Error(`OpenRouter OAuth exchange failed: ${response.status}`);
   }
 
-  const { key } = (await response.json()) as { key: string };
-  const encrypted = await encryptApiKey(key);
+  const data = (await response.json()) as { key?: string };
+  if (!data.key) {
+    throw new Error("OpenRouter OAuth exchange returned no key");
+  }
+  return data.key;
+}
 
-  const cookieStore = await cookies();
-  cookieStore.set(getCookieName(config), encrypted, getCookieOptions(config));
+// ── Encrypt/decrypt helpers ───────────────────────────────────────────
 
-  return encrypted;
+/**
+ * Encrypt an API key for cookie storage.
+ * Returns the encrypted string — you handle setting the cookie.
+ */
+export async function encryptForCookie(apiKey: string, config?: ServerConfig): Promise<string> {
+  return encryptApiKey(apiKey, config?.encryptKey, {
+    previousKeys: config?.previousKeys,
+    sessionMaxAge: config?.sessionMaxAge,
+  });
 }
 
 /**
- * Delete the auth cookie (disconnect).
+ * Decrypt an API key from an encrypted cookie value.
+ * Returns null if expired/invalid, or { apiKey, needsReEncrypt } if valid.
  */
-export async function deleteAuthCookie(config?: OAuthConfig): Promise<void> {
-  const cookieStore = await cookies();
-  cookieStore.delete(getCookieName(config));
-}
-
-// ── Ollama support ────────────────────────────────────────────────────────
-
-const OLLAMA_COOKIE_NAME = "scholar_ollama";
-
-/**
- * Get the decrypted Ollama API key from cookie.
- * Returns null if not set.
- */
-export async function getOllamaKeyFromCookie(): Promise<string | null> {
+export async function decryptFromCookie(
+  encrypted: string,
+  config?: ServerConfig
+): Promise<{ apiKey: string; needsReEncrypt: boolean } | null> {
   try {
-    const cookieStore = await cookies();
-    const cookie = cookieStore.get(OLLAMA_COOKIE_NAME);
-    if (!cookie?.value) return null;
-    return await decryptApiKey(cookie.value);
-  } catch {
+    const result = await decryptApiKey(encrypted, config?.encryptKey, {
+      previousKeys: config?.previousKeys,
+      sessionMaxAge: config?.sessionMaxAge,
+    });
+
+    return {
+      apiKey: result.apiKey,
+      needsReEncrypt: !result.isCurrentKey,
+    };
+  } catch (err) {
+    if (err instanceof SessionExpiredError) return null;
     return null;
   }
 }
 
+// ── Full cookie value helpers ─────────────────────────────────────────
+
 /**
- * Encrypt and store an Ollama API key in a cookie.
+ * Exchange an OAuth code and return the encrypted cookie value.
+ * Handles: code exchange → encrypt → ready to set in cookie.
  */
-export async function setOllamaApiKey(apiKey: string): Promise<void> {
-  const encrypted = await encryptApiKey(apiKey);
-  const cookieStore = await cookies();
-  cookieStore.set(OLLAMA_COOKIE_NAME, encrypted, {
-    httpOnly: true,
-    secure: true,
-    sameSite: "lax",
-    path: "/",
-    maxAge: 60 * 60 * 24 * 365, // 1 year
+export async function exchangeAndEncrypt(
+  code: string,
+  codeVerifier: string,
+  config?: ServerConfig
+): Promise<string> {
+  const apiKey = await exchangeCode(code, codeVerifier, config?.clientId);
+  return encryptApiKey(apiKey, config?.encryptKey, {
+    previousKeys: config?.previousKeys,
+    sessionMaxAge: config?.sessionMaxAge,
   });
 }
 
 /**
- * Delete the Ollama auth cookie.
+ * Build cookie options merged with defaults.
  */
-export async function deleteOllamaCookie(): Promise<void> {
-  const cookieStore = await cookies();
-  cookieStore.delete(OLLAMA_COOKIE_NAME);
+export function buildCookieOptions(overrides?: CookieOptions): CookieOptions {
+  return { ...DEFAULT_SERVER_COOKIE_OPTIONS, ...overrides };
 }

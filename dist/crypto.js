@@ -1,8 +1,10 @@
 import {
+  SessionExpiredError,
   decryptApiKey,
   encryptApiKey
-} from "./chunk-YV6AR5YK.js";
+} from "./chunk-FGYDT7SK.js";
 export {
+  SessionExpiredError,
   decryptApiKey,
   encryptApiKey
 };
